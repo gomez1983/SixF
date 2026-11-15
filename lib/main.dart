@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'controllers/media_cast_controller.dart';
 import 'controllers/remote_controller.dart';
+import 'services/edge_widget_service.dart';
 import 'services/tray_service.dart';
 import 'services/volume_key_service.dart';
 import 'ui/theme/app_theme.dart';
@@ -77,11 +78,24 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
       } catch (e) {
         debugPrint('[Desktop] Erro windowManager: $e');
       }
+      await _remoteController.ready;
+      if (mounted) {
+        EdgeWidgetService().init(_remoteController);
+      }
     }
     try {
       await TrayService().init(_remoteController);
     } catch (e) {
       debugPrint('[Desktop] Erro TrayService: $e');
+    }
+  }
+
+  @override
+  void onWindowBlur() {
+    if (!kIsWeb &&
+        Platform.isWindows &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      EdgeWidgetService().handleWindowBlur();
     }
   }
 
@@ -92,6 +106,7 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
         !Platform.environment.containsKey('FLUTTER_TEST')) {
       final isPreventClose = await windowManager.isPreventClose();
       if (isPreventClose) {
+        await EdgeWidgetService().markHidden();
         await windowManager.hide();
       }
     }
@@ -108,6 +123,7 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
         Platform.isWindows &&
         !Platform.environment.containsKey('FLUTTER_TEST')) {
       windowManager.removeListener(this);
+      EdgeWidgetService().dispose();
     }
     VolumeKeyService().dispose();
     _remoteController.removeListener(_onControllerChanged);

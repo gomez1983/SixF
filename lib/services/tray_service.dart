@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import '../controllers/remote_controller.dart';
+import 'edge_widget_service.dart';
 
 /// Serviço responsável por gerenciar o ícone da aplicação na Bandeja do Windows (System Tray).
 ///
@@ -88,11 +89,19 @@ class TrayService with TrayListener {
     }
   }
 
+  Future<void> _showMainWindow() async {
+    if (EdgeWidgetService().isEnabled) {
+      await EdgeWidgetService().openExpandedFromEdge();
+      return;
+    }
+    await windowManager.show();
+    await windowManager.focus();
+  }
+
   @override
   void onTrayIconMouseDown() async {
     try {
-      await windowManager.show();
-      await windowManager.focus();
+      await _showMainWindow();
     } catch (e) {
       debugPrint('[TrayService] Erro ao restaurar janela: $e');
     }
@@ -108,8 +117,7 @@ class TrayService with TrayListener {
   void onTrayMenuItemClick(MenuItem menuItem) async {
     switch (menuItem.key) {
       case 'show_window':
-        await windowManager.show();
-        await windowManager.focus();
+        await _showMainWindow();
         break;
       case 'power_wol':
         _controller?.powerToggle();

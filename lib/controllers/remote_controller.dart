@@ -8,6 +8,7 @@ import '../models/saved_device.dart';
 import '../services/drivers/driver_factory.dart';
 import '../services/drivers/lg_webos_driver.dart';
 import '../services/drivers/tv_driver.dart';
+import '../services/edge_widget_service.dart';
 import '../services/haptic_service.dart';
 import '../services/ssdp_discovery_service.dart';
 import '../services/storage_service.dart';
@@ -92,6 +93,8 @@ class RemoteController extends ChangeNotifier {
   // Estado de Tema e Preferências Globais
   ThemeMode _themeMode = ThemeMode.dark;
   bool _isHapticEnabled = true;
+  bool _edgeWidgetEnabled = false;
+  EdgeWidgetPosition _edgeWidgetPosition = EdgeWidgetPosition.middle;
   bool _backButtonOnRight=false;
   bool get backButtonOnRight => _backButtonOnRight;
   Future<void> setBackButtonOnRight(bool value) async {
@@ -271,6 +274,11 @@ class RemoteController extends ChangeNotifier {
       final savedHaptic = storageService.getHapticFeedbackEnabled();
       _isHapticEnabled = savedHaptic;
       HapticService.isEnabled = savedHaptic;
+
+      _edgeWidgetEnabled = storageService.getEdgeWidgetEnabled();
+      _edgeWidgetPosition = EdgeWidgetPosition.fromId(
+        storageService.getEdgeWidgetPosition(),
+      );
 
       // Se um driver customizado foi injetado (testes unitários), preserva a sessão intacta
       if (_injectedDriver != null) {
@@ -1585,6 +1593,27 @@ class RemoteController extends ChangeNotifier {
       HapticService.buttonPress();
     }
     _logAction('Feedback háptico alterado', {'ativo': enabled});
+    notifyListeners();
+  }
+
+  // --- Widget Lateral Retrátil (Windows) ---
+
+  bool get edgeWidgetEnabled => _edgeWidgetEnabled;
+  EdgeWidgetPosition get edgeWidgetPosition => _edgeWidgetPosition;
+
+  Future<void> setEdgeWidgetEnabled(bool enabled) async {
+    if (_edgeWidgetEnabled == enabled) return;
+    _edgeWidgetEnabled = enabled;
+    await storageService.setEdgeWidgetEnabled(enabled);
+    _logAction('Widget lateral retrátil alterado', {'ativo': enabled});
+    notifyListeners();
+  }
+
+  Future<void> setEdgeWidgetPosition(EdgeWidgetPosition position) async {
+    if (_edgeWidgetPosition == position) return;
+    _edgeWidgetPosition = position;
+    await storageService.setEdgeWidgetPosition(position.id);
+    _logAction('Posição do widget lateral alterada', {'posicao': position.id});
     notifyListeners();
   }
 

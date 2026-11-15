@@ -1,7 +1,11 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/remote_controller.dart';
+import '../../services/edge_widget_service.dart';
 import '../theme/app_colors.dart';
 import 'device_discovery_dialog.dart';
 import 'device_selector_bar.dart' show shortDeviceName;
@@ -180,6 +184,13 @@ class HeaderBar extends StatelessWidget {
               ),
             ),
           ),
+
+          if (controller.edgeWidgetEnabled && !kIsWeb && Platform.isWindows)
+            circle(
+              icon: Icons.keyboard_double_arrow_left_rounded,
+              tooltip: 'Recolher para a borda',
+              onPressed: () => EdgeWidgetService().collapseToEdge(),
+            ),
 
           if (onToggleCompact != null)
             circle(

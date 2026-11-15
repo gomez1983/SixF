@@ -9,6 +9,7 @@
 
 #include <memory>
 
+#include "edge_widget_manager.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -34,6 +35,9 @@ class FlutterWindow : public Win32Window {
 
   // Method channel for hardware volume keys.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> volume_channel_;
+
+  // Native half-moon hot-edge widget manager.
+  std::unique_ptr<EdgeWidgetManager> edge_widget_manager_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

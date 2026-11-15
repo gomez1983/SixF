@@ -74,6 +74,10 @@ bool FlutterWindow::OnCreate() {
       "controle_lg/volume_keys",
       &flutter::StandardMethodCodec::GetInstance());
 
+  edge_widget_manager_ = std::make_unique<EdgeWidgetManager>();
+  edge_widget_manager_->Initialize(GetHandle(),
+                                   flutter_controller_->engine()->messenger());
+
   // Registra o hook de teclado de baixo nível
   g_top_level_hwnd = GetHandle();
   g_keyboard_hook = SetWindowsHookEx(
@@ -100,6 +104,11 @@ void FlutterWindow::OnDestroy() {
     g_keyboard_hook = nullptr;
   }
   g_top_level_hwnd = nullptr;
+
+  if (edge_widget_manager_) {
+    edge_widget_manager_->Shutdown();
+    edge_widget_manager_ = nullptr;
+  }
 
   if (volume_channel_) {
     volume_channel_ = nullptr;

@@ -1,9 +1,13 @@
+import 'dart:io' show Platform;
 import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../controllers/remote_controller.dart';
 import '../../services/drivers/tv_driver.dart';
+import '../../services/edge_widget_service.dart';
 import '../theme/app_colors.dart';
 import '../glass/glass_flags.dart';
 import '../glass/liquid_glass.dart' show GlassTokens, glassFlatDecoration;
@@ -754,6 +758,11 @@ class _NetworkDrawerState extends State<NetworkDrawer> {
 
                         const SizedBox(height: 16),
 
+                        if (!kIsWeb && Platform.isWindows) ...[
+                          _buildEdgeWidgetCard(context, controller),
+                          const SizedBox(height: 16),
+                        ],
+
                         // Dica / Rodapé da Gaveta
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -789,6 +798,138 @@ class _NetworkDrawerState extends State<NetworkDrawer> {
           ),
         ),
       )),
+    );
+  }
+
+  Widget _buildEdgeWidgetCard(BuildContext context, RemoteController controller) {
+    final enabled = controller.edgeWidgetEnabled;
+    final selectedPos = controller.edgeWidgetPosition;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: _g(
+        context,
+        BoxDecoration(
+          color: AppColors.surfaceElevatedOf(context).withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.borderSubtleOf(context)),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: _g(
+                  context,
+                  BoxDecoration(
+                    color: enabled
+                        ? AppColors.iconHighlightOf(context).withValues(alpha: 0.15)
+                        : AppColors.surfaceInteractiveOf(context),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Icon(
+                  Icons.dock_rounded,
+                  size: 18,
+                  color: enabled
+                      ? AppColors.iconHighlightOf(context)
+                      : AppColors.textSecondaryOf(context),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Meia-lua na Borda (Windows)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimaryOf(context),
+                      ),
+                    ),
+                    Text(
+                      'Mostra ao encostar na borda esquerda e recolhe ao clicar fora',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondaryOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                key: const Key('drawer_edge_widget_switch'),
+                value: enabled,
+                activeThumbColor: kGlassUi ? null : AppColors.iconHighlightOf(context),
+                onChanged: (val) => controller.setEdgeWidgetEnabled(val),
+              ),
+            ],
+          ),
+          if (enabled) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Posição na borda esquerda',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondaryOf(context),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: EdgeWidgetPosition.values.map((pos) {
+                final isSelected = selectedPos == pos;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: InkWell(
+                      key: Key('drawer_edge_pos_${pos.id}'),
+                      onTap: () => controller.setEdgeWidgetPosition(pos),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        decoration: _g(
+                          context,
+                          BoxDecoration(
+                            color: isSelected
+                                ? AppColors.surfaceInteractiveOf(context)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.iconHighlightOf(context)
+                                  : AppColors.borderSubtleOf(context),
+                              width: isSelected ? 1.5 : 1,
+                            ),
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            pos.label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              color: isSelected
+                                  ? AppColors.textPrimaryOf(context)
+                                  : AppColors.textSecondaryOf(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

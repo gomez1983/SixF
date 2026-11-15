@@ -14,6 +14,8 @@ class StorageService {
   static const String _keyHapticFeedback = 'pref_haptic_feedback_enabled';
   static const String _keySavedDevices = 'pref_saved_devices_v1';
   static const String _keyActiveDeviceId = 'pref_active_device_id';
+  static const String _keyEdgeWidgetEnabled = 'pref_windows_edge_widget_enabled';
+  static const String _keyEdgeWidgetPosition = 'pref_windows_edge_widget_position';
 
   SharedPreferences? _prefs;
 
@@ -159,6 +161,24 @@ class StorageService {
   Future<bool> setHapticFeedbackEnabled(bool enabled) async {
     await init();
     return await _prefs?.setBool(_keyHapticFeedback, enabled) ?? false;
+  }
+
+  bool getEdgeWidgetEnabled({bool defaultValue = false}) {
+    return _prefs?.getBool(_keyEdgeWidgetEnabled) ?? defaultValue;
+  }
+
+  Future<bool> setEdgeWidgetEnabled(bool enabled) async {
+    await init();
+    return await _prefs?.setBool(_keyEdgeWidgetEnabled, enabled) ?? false;
+  }
+
+  String getEdgeWidgetPosition({String defaultValue = 'middle'}) {
+    return _prefs?.getString(_keyEdgeWidgetPosition) ?? defaultValue;
+  }
+
+  Future<bool> setEdgeWidgetPosition(String position) async {
+    await init();
+    return await _prefs?.setString(_keyEdgeWidgetPosition, position) ?? false;
   }
 
   TvBrand? _cachedBrand;
