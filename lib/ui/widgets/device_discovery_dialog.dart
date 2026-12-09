@@ -301,13 +301,15 @@ class _DeviceDiscoveryDialogState extends State<DeviceDiscoveryDialog> {
                               const SizedBox(height: 10),
                           itemBuilder: (context, index) {
                             final tv = tvs[index];
+                            final isActiveMatch =
+                                currentIp == tv.ip &&
+                                controller.currentBrand == tv.brand;
                             final isThisTvConnected =
-                                isConnected && currentIp == tv.ip;
+                                isConnected && isActiveMatch;
                             final isThisTvConnecting =
-                                isConnecting && currentIp == tv.ip;
+                                isConnecting && isActiveMatch;
                             final isThisTvPairing =
-                                controller.isWaitingPairing &&
-                                currentIp == tv.ip;
+                                controller.isWaitingPairing && isActiveMatch;
 
                             return Container(
                               padding: const EdgeInsets.all(14),

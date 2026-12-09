@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/saved_device.dart';
 import 'drivers/tv_driver.dart';
+import 'google_tv_apps_adb.dart';
 
 /// Serviço de persistência local para salvar parâmetros de conexão e chave de pareamento.
 class StorageService {
@@ -245,7 +246,12 @@ class StorageService {
   Future<bool> saveDevice(SavedDevice device) async {
     await init();
     final current = getSavedDevices();
-    final index = current.indexWhere((d) => d.id == device.id || d.ip == device.ip);
+    var index = current.indexWhere((d) => d.id == device.id);
+    if (index < 0) {
+      index = current.indexWhere(
+        (d) => d.brand == device.brand && d.ip == device.ip,
+      );
+    }
     if (index >= 0) {
       final previous = current[index];
       final existingKey = getClientKey(
@@ -255,17 +261,36 @@ class StorageService {
       );
       if (existingKey != null && existingKey.isNotEmpty && previous.brand == device.brand) {
         if (previous.ip != device.ip) {
-          await _prefs!.remove('${_keyClientKey}_${previous.brand.id}_${previous.ip}');
+          final oldIpStillUsed = current.any(
+            (d) =>
+                d.id != previous.id &&
+                d.brand == previous.brand &&
+                d.ip == previous.ip,
+          );
+          if (!oldIpStillUsed) {
+            await _prefs!.remove('${_keyClientKey}_${previous.brand.id}_${previous.ip}');
+          }
         }
         if (previous.id != device.id) {
           await _prefs!.remove('${_keyClientKey}_id_${previous.brand.id}_${previous.id}');
         }
+        final targetIpOccupiedByOther = current.any(
+          (d) =>
+              d.id != previous.id &&
+              d.brand == device.brand &&
+              d.ip == device.ip,
+        );
         await setClientKey(
           existingKey,
           brand: device.brand,
-          ip: device.ip,
+          ip: targetIpOccupiedByOther ? '' : device.ip,
           deviceId: device.id,
         );
+      }
+      if (previous.brand == TvBrand.googleTv &&
+          device.brand == TvBrand.googleTv &&
+          previous.ip != device.ip) {
+        await GoogleTvAppsAdb.migrateHost(previous.ip, device.ip);
       }
       current[index] = device;
     } else {
@@ -279,7 +304,15 @@ class StorageService {
     await init();
     final current = getSavedDevices();
     for (final device in current.where((d) => d.id == id)) {
-      await setClientKey(null, brand: device.brand, ip: device.ip, deviceId: device.id);
+      final ipSharedWithOther = current.any(
+        (d) => d.id != id && d.brand == device.brand && d.ip == device.ip,
+      );
+      await setClientKey(
+        null,
+        brand: device.brand,
+        ip: ipSharedWithOther ? '' : device.ip,
+        deviceId: device.id,
+      );
       await _prefs!.remove('pref_favorites_${device.brand.id}_${device.id}');
     }
     final remaining = getSavedDevices()..removeWhere((d) => d.id == id);

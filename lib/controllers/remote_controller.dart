@@ -36,13 +36,63 @@ class RemoteController extends ChangeNotifier {
   final TvDriver Function(TvBrand) _driverFactory;
   final Future<List<DiscoveredTv>> Function({Duration timeout, String? knownIp}) _discoveryRunner;
   final bool _hasCustomDiscoveryRunner;
+  final bool _autoReconnectEnabled;
+  final List<Duration> autoReconnectDelays;
   bool _disposed = false;
   late final Future<void> ready;
   final Map<DeviceSession, NetworkOperation> _sessionOperations = {};
+  final Map<DeviceSession, Timer> _reconnectTimers = {};
+  final Map<DeviceSession, int> _reconnectAttempts = {};
+  final Set<DeviceSession> _connectingSessions = {};
   NetworkOperation _discoveryOperation = NetworkOperation();
 
   bool _isCurrent(DeviceSession session, NetworkOperation operation) =>
       !_disposed && !operation.isCancelled && identical(_sessions[session.device.id], session);
+
+  void _cancelSessionReconnect(
+    DeviceSession session, {
+    bool resetAttempts = false,
+  }) {
+    _reconnectTimers.remove(session)?.cancel();
+    if (resetAttempts) {
+      _reconnectAttempts.remove(session);
+    }
+  }
+
+  void _scheduleSessionReconnect(DeviceSession session) {
+    if (!_autoReconnectEnabled ||
+        _disposed ||
+        !session.shouldMaintainConnection ||
+        _connectingSessions.contains(session) ||
+        session.isConnected ||
+        session.isConnecting ||
+        session.isWaitingPairing ||
+        !identical(_sessions[session.device.id], session)) {
+      return;
+    }
+    final attempts = _reconnectAttempts[session] ?? 0;
+    if (attempts >= autoReconnectDelays.length) {
+      session.reconnecting = false;
+      return;
+    }
+    final delay = autoReconnectDelays[attempts];
+    _reconnectAttempts[session] = attempts + 1;
+    _reconnectTimers.remove(session)?.cancel();
+    session.reconnecting = true;
+    _reconnectTimers[session] = Timer(delay, () {
+      _reconnectTimers.remove(session);
+      if (_disposed ||
+          !identical(_sessions[session.device.id], session) ||
+          !session.shouldMaintainConnection ||
+          _connectingSessions.contains(session) ||
+          session.isConnected ||
+          session.isConnecting ||
+          session.isWaitingPairing) {
+        return;
+      }
+      unawaited(connectDevice(session.device.id, fromAutoReconnect: true));
+    });
+  }
 
   void _detachDriver(TvDriver driver) {
     driver.onStateChanged = null;
@@ -54,6 +104,8 @@ class RemoteController extends ChangeNotifier {
   }
 
   void _endSession(DeviceSession session) {
+    _cancelSessionReconnect(session, resetAttempts: true);
+    _connectingSessions.remove(session);
     _sessionOperations.remove(session)?.cancel();
     _detachDriver(session.driver);
     session.driver.disconnect();
@@ -235,11 +287,19 @@ class RemoteController extends ChangeNotifier {
     VoiceService? voiceService,
     TvDriver Function(TvBrand)? driverFactory,
     Future<List<DiscoveredTv>> Function({Duration timeout, String? knownIp})? discoveryRunner,
+    bool? enableAutoReconnect,
+    this.autoReconnectDelays = const [
+      Duration(seconds: 3),
+      Duration(seconds: 8),
+      Duration(seconds: 15),
+    ],
   })
       : _injectedDriver = initialDriver,
         _driverFactory = driverFactory ?? DriverFactory.create,
         _discoveryRunner = discoveryRunner ?? SsdpDiscoveryService.discoverTvs,
         _hasCustomDiscoveryRunner = discoveryRunner != null,
+        _autoReconnectEnabled =
+            enableAutoReconnect ?? !Platform.environment.containsKey('FLUTTER_TEST'),
         voiceService = voiceService ?? VoiceService() {
     _driver = initialDriver ?? _driverFactory(TvBrand.lgWebOs);
 
@@ -386,6 +446,7 @@ class RemoteController extends ChangeNotifier {
       final isNowPairing = state == DeviceConnectionState.pairingPrompt;
 
       if (isNowConnected) {
+        _cancelSessionReconnect(session, resetAttempts: true);
         session.connectionError = null;
         session.reconnecting = false;
         session.isPoweredOn = driver is GoogleTvDriver ? driver.isOn : true;
@@ -395,10 +456,14 @@ class RemoteController extends ChangeNotifier {
           'ip': session.device.ip,
         });
         _fetchAppsForSession(session);
+      } else if (isNowConnecting || isNowPairing) {
+        _cancelSessionReconnect(session);
+        if (isNowPairing) {
+          _logAction('Confirmação pendente na tela da TV (${session.device.name})');
+        }
       } else if (state == DeviceConnectionState.disconnected && session.shouldMaintainConnection) {
         session.connectionError ??= 'A conexão com a TV foi interrompida.';
-      } else if (isNowPairing) {
-        _logAction('Confirmação pendente na tela da TV (${session.device.name})');
+        _scheduleSessionReconnect(session);
       }
 
       if (_activeDeviceId == session.device.id) {
@@ -607,14 +672,29 @@ class RemoteController extends ChangeNotifier {
   }
 
   /// Localiza um dispositivo salvo compatível com uma TV descoberta na rede,
-  /// reconciliando mudanças de IP via DHCP (por modelo, nome amigável ou único aparelho pareado da marca).
+  /// reconciliando mudanças ou trocas cruzadas de IP via DHCP sempre dentro da mesma marca.
   SavedDevice? _findMatchingSavedDevice(DiscoveredTv tv) {
-    final deviceId = SavedDevice.generateId(tv.brand, tv.ip);
-    for (final d in _savedDevices) {
-      if (d.id == deviceId || d.ip == tv.ip) return d;
-    }
     final sameBrand = _savedDevices.where((d) => d.brand == tv.brand).toList();
     if (sameBrand.isEmpty) return null;
+
+    final discoveredModel = tv.modelName?.trim();
+    final hasDiscoveredModel =
+        discoveredModel != null && discoveredModel.isNotEmpty;
+
+    bool modelsConflict(SavedDevice d) {
+      final savedModel = d.modelName?.trim();
+      return hasDiscoveredModel &&
+          savedModel != null &&
+          savedModel.isNotEmpty &&
+          savedModel.toLowerCase() != discoveredModel.toLowerCase();
+    }
+
+    final deviceId = SavedDevice.generateId(tv.brand, tv.ip);
+    for (final d in sameBrand) {
+      if ((d.id == deviceId || d.ip == tv.ip) && !modelsConflict(d)) {
+        return d;
+      }
+    }
 
     bool hasSavedKey(SavedDevice d) {
       final key = storageService.getClientKey(
@@ -625,10 +705,10 @@ class RemoteController extends ChangeNotifier {
       return key != null && key.isNotEmpty;
     }
 
-    if (tv.modelName != null && tv.modelName!.isNotEmpty) {
+    if (hasDiscoveredModel) {
       for (final d in sameBrand) {
         if (d.modelName != null &&
-            d.modelName!.toLowerCase() == tv.modelName!.toLowerCase()) {
+            d.modelName!.trim().toLowerCase() == discoveredModel.toLowerCase()) {
           return d;
         }
       }
@@ -637,7 +717,7 @@ class RemoteController extends ChangeNotifier {
     final normalizedDiscovered = _normalizeTvName(tv.name);
     for (final d in sameBrand) {
       if (d.ip == '192.168.1.150' && !hasSavedKey(d)) continue;
-      if (_normalizeTvName(d.name) == normalizedDiscovered) {
+      if (!modelsConflict(d) && _normalizeTvName(d.name) == normalizedDiscovered) {
         return d;
       }
     }
@@ -649,16 +729,56 @@ class RemoteController extends ChangeNotifier {
     return null;
   }
 
+  /// Atualiza IPs e modelos dos dispositivos salvos reconciliados com uma varredura da rede.
+  Future<void> _reconcileDiscoveredDevices(List<DiscoveredTv> discovered) async {
+    for (final tv in discovered) {
+      final matched = _findMatchingSavedDevice(tv);
+      if (matched == null) continue;
+      final newModel =
+          (tv.modelName != null && tv.modelName!.trim().isNotEmpty)
+              ? tv.modelName!.trim()
+              : matched.modelName;
+      final ipChanged = matched.ip != tv.ip;
+      final modelChanged = newModel != matched.modelName;
+      if (!ipChanged && !modelChanged) continue;
+
+      final session = _sessions[matched.id];
+      if (ipChanged && session != null && session.isConnected) continue;
+
+      final updated = matched.copyWith(
+        ip: tv.ip,
+        modelName: newModel,
+      );
+      final idx = _savedDevices.indexWhere((d) => d.id == matched.id);
+      if (idx >= 0) _savedDevices[idx] = updated;
+      if (session != null) session.device = updated;
+      await storageService.saveDevice(updated);
+      if (_disposed) return;
+      if (_activeDeviceId == updated.id) {
+        _syncActiveFields();
+      }
+    }
+  }
+
   /// Conecta um dispositivo salvo específico sem desconectar os outros.
   Future<void> connectDevice(
     String deviceId, {
     bool allowDiscoveryFallback = true,
     bool repairPairing = false,
+    bool fromAutoReconnect = false,
   }) async {
     await ready;
     if (_disposed) return;
     final session = _sessions[deviceId];
-    if (_disposed || session == null || session.isConnecting || session.isWaitingPairing) return;
+    if (_disposed ||
+        session == null ||
+        _connectingSessions.contains(session) ||
+        session.isConnecting ||
+        session.isWaitingPairing) {
+      return;
+    }
+    _connectingSessions.add(session);
+    _cancelSessionReconnect(session, resetAttempts: !fromAutoReconnect);
     _sessionOperations.remove(session)?.cancel();
     session.isLoadingApps = false;
     session.connectionError = null;
@@ -682,8 +802,9 @@ class RemoteController extends ChangeNotifier {
     });
     notifyListeners();
 
+    var success = false;
     try {
-      var success = await operation.wait(
+      success = await operation.wait(
         driver is GoogleTvDriver && repairPairing
             ? driver.connect(
                 ipAddress: session.device.ip,
@@ -699,7 +820,7 @@ class RemoteController extends ChangeNotifier {
       );
       if (!_isCurrent(session, operation)) return;
 
-      // Se falhou em conectar no IP antigo (ex: DHCP mudou o IP da TV na LAN) e temos credencial salva,
+      // Se falhou em conectar no IP antigo (ex: DHCP mudou ou trocou o IP na LAN) e temos credencial salva,
       // faz uma varredura rápida para reconciliar o novo IP mantendo a credencial pareada.
       if (!success &&
           !repairPairing &&
@@ -708,39 +829,24 @@ class RemoteController extends ChangeNotifier {
           savedKey != null &&
           savedKey.isNotEmpty &&
           (_injectedDriver == null || _hasCustomDiscoveryRunner)) {
+        final previousIp = session.device.ip;
         final discovered = await operation.run(() => _discoveryRunner(
               timeout: const Duration(seconds: 2),
             ));
         if (!_isCurrent(session, operation)) return;
 
-        DiscoveredTv? matchedTv;
-        for (final tv in discovered.where((t) => t.brand == session.device.brand)) {
-          final matched = _findMatchingSavedDevice(tv);
-          if (matched != null && matched.id == session.device.id && tv.ip != session.device.ip) {
-            matchedTv = tv;
-            break;
-          }
-        }
+        await _reconcileDiscoveredDevices(discovered);
+        if (!_isCurrent(session, operation)) return;
 
-        if (matchedTv != null) {
-          final updatedDevice = session.device.copyWith(
-            ip: matchedTv.ip,
-            modelName: matchedTv.modelName ?? session.device.modelName,
-          );
-          session.device = updatedDevice;
-          final idx = _savedDevices.indexWhere((d) => d.id == updatedDevice.id);
-          if (idx >= 0) _savedDevices[idx] = updatedDevice;
-          await storageService.saveDevice(updatedDevice);
-          if (!_isCurrent(session, operation)) return;
-
+        if (session.device.ip != previousIp) {
           session.connectionError = null;
           savedKey = storageService.getClientKey(
-            brand: updatedDevice.brand,
-            ip: updatedDevice.ip,
-            deviceId: updatedDevice.id,
+            brand: session.device.brand,
+            ip: session.device.ip,
+            deviceId: session.device.id,
           );
           success = await operation.wait(driver.connect(
-            ipAddress: updatedDevice.ip,
+            ipAddress: session.device.ip,
             authToken: savedKey,
             timeout: timeoutDuration,
           ));
@@ -751,6 +857,7 @@ class RemoteController extends ChangeNotifier {
       if (success && driver.isConnected) {
         session.isPoweredOn = driver is GoogleTvDriver ? driver.isOn : true;
         session.shouldMaintainConnection = true;
+        _cancelSessionReconnect(session, resetAttempts: true);
         _fetchAppsForSession(session);
       } else if (!success && !session.isWaitingPairing) {
         session.connectionError ??= 'A TV não respondeu à tentativa de conexão.';
@@ -759,6 +866,16 @@ class RemoteController extends ChangeNotifier {
       if (!_isCurrent(session, operation)) return;
       session.connectionError = 'Falha ao estabelecer a conexão. Tente novamente.';
       _logAction('Falha ao conectar ${session.device.name}', {'erro': '$e'});
+    } finally {
+      _connectingSessions.remove(session);
+    }
+
+    if (!success &&
+        !session.isWaitingPairing &&
+        !session.isConnected &&
+        session.shouldMaintainConnection &&
+        _isCurrent(session, operation)) {
+      _scheduleSessionReconnect(session);
     }
 
     if (_activeDeviceId == deviceId) {
@@ -819,8 +936,18 @@ class RemoteController extends ChangeNotifier {
   Future<void> saveOrUpdateDevice(SavedDevice device, {bool makeActive = false}) async {
     await ready;
     if (_disposed) return;
-    final idx = _savedDevices.indexWhere((d) => d.id == device.id || d.ip == device.ip);
+    var idx = _savedDevices.indexWhere((d) => d.id == device.id);
+    if (idx < 0) {
+      idx = _savedDevices.indexWhere(
+        (d) => d.brand == device.brand && d.ip == device.ip,
+      );
+    }
     if (idx >= 0) {
+      final oldId = _savedDevices[idx].id;
+      if (oldId != device.id) {
+        final oldSession = _sessions.remove(oldId);
+        if (oldSession != null) _endSession(oldSession);
+      }
       _savedDevices[idx] = device;
     } else {
       _savedDevices.add(device);
@@ -942,9 +1069,14 @@ class RemoteController extends ChangeNotifier {
       return;
     }
 
-    // Busca ou cria o SavedDevice correspondente
+    // Busca ou cria o SavedDevice correspondente (sem cruzar marcas distintas no mesmo IP)
     SavedDevice device;
-    final existingIdx = _savedDevices.indexWhere((d) => d.id == deviceId || d.ip == targetIp);
+    var existingIdx = _savedDevices.indexWhere((d) => d.id == deviceId);
+    if (existingIdx < 0) {
+      existingIdx = _savedDevices.indexWhere(
+        (d) => d.brand == targetBrand && d.ip == targetIp,
+      );
+    }
     if (existingIdx >= 0) {
       device = _savedDevices[existingIdx].copyWith(
         mac: targetMac.isNotEmpty ? targetMac : _savedDevices[existingIdx].mac,
@@ -1020,26 +1152,9 @@ class RemoteController extends ChangeNotifier {
       if (_disposed) return [];
       _discoveredTvs = List<DiscoveredTv>.from(discovered);
 
-      // Reconcilia alterações de IP via DHCP para dispositivos já salvos/pareados
-      for (final tv in _discoveredTvs) {
-        final matched = _findMatchingSavedDevice(tv);
-        if (matched != null &&
-            (matched.ip != tv.ip || (tv.modelName != null && matched.modelName != tv.modelName))) {
-          final updated = matched.copyWith(
-            ip: tv.ip,
-            modelName: tv.modelName ?? matched.modelName,
-          );
-          final idx = _savedDevices.indexWhere((d) => d.id == matched.id);
-          if (idx >= 0) _savedDevices[idx] = updated;
-          final session = _sessions[matched.id];
-          if (session != null) session.device = updated;
-          await storageService.saveDevice(updated);
-          if (_disposed) return [];
-          if (_activeDeviceId == updated.id) {
-            _syncActiveFields();
-          }
-        }
-      }
+      // Reconcilia alterações ou trocas cruzadas de IP via DHCP para dispositivos já salvos/pareados
+      await _reconcileDiscoveredDevices(_discoveredTvs);
+      if (_disposed) return [];
 
       // Adiciona o dispositivo ativo se não foi localizado (exceto placeholder inicial não pareado)
       if (_ipAddress.isNotEmpty && _connectedTvName != null && _ipAddress != '192.168.1.150') {
@@ -1111,7 +1226,10 @@ class RemoteController extends ChangeNotifier {
 
     if (isPoweredOn) {
       _shouldMaintainConnection = false;
-      if (session != null) session.shouldMaintainConnection = false;
+      if (session != null) {
+        session.shouldMaintainConnection = false;
+        _cancelSessionReconnect(session, resetAttempts: true);
+      }
       driver.sendKey(RemoteKey.power);
       if (session != null) session.isPoweredOn = false;
       _isPoweredOn = false;

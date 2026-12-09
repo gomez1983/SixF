@@ -118,7 +118,7 @@ class WebOsService {
       final socket = await operation.openWebSocket(url, timeout, connector: socketConnector);
       operation.check();
       _mainSocket = socket;
-      socket.pingInterval = const Duration(seconds: 5);
+      socket.pingInterval = const Duration(seconds: 15);
       bool current() => !operation.isCancelled && identical(_mainSocket, socket);
       socket.listen(
         (message) { if (current()) _handleMainSocketMessage(message); },

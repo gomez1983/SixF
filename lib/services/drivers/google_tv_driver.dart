@@ -473,6 +473,7 @@ class GoogleTvDriver extends TvDriver {
     if (fields.containsKey(40)) {
       _isOn = TvWire.integer(TvWire.message(fields, 40), 1) != 0;
       _keepConnected = true;
+      _reconnectAttempts = 0;
       _setState(DeviceConnectionState.connected);
       _expire(
         idleTimeout,

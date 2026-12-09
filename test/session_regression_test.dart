@@ -77,10 +77,17 @@ void main() {
   Future<RemoteController> createController({
     TvDriver Function(TvBrand)? factory,
     Future<List<DiscoveredTv>> Function({Duration timeout, String? knownIp})? discoveryRunner,
+    bool? enableAutoReconnect,
+    List<Duration> autoReconnectDelays = const [
+      Duration(milliseconds: 25),
+      Duration(milliseconds: 50),
+    ],
   }) async {
     final controller = RemoteController(
       driverFactory: factory,
       discoveryRunner: discoveryRunner,
+      enableAutoReconnect: enableAutoReconnect,
+      autoReconnectDelays: autoReconnectDelays,
     );
     controllers.add(controller);
     await pumpEventQueue();
@@ -327,6 +334,235 @@ void main() {
       expect(controller.isConnected, isTrue);
       expect(controller.activeDevice!.ip, '192.168.15.35');
       expect(controller.activeDevice!.name, 'TV da Sala');
+    },
+  );
+
+  test(
+    'Troca cruzada de IPs entre LG e Chromecast após reinício do roteador reconcilia sem deadlock e migra ADB',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'sixf_adb_identity_192.168.15.3': '{"adb":"identity"}',
+        'sixf_adb_port_192.168.15.3': 41234,
+      });
+
+      // Após reiniciar o roteador, Chromecast ficou em .2 e LG ficou em .3
+      const swappedChromecast = DiscoveredTv(
+        ip: '192.168.15.2',
+        name: 'Chromecast / Google TV',
+        brand: TvBrand.googleTv,
+        modelName: 'Chromecast',
+      );
+      const swappedLg = DiscoveredTv(
+        ip: '192.168.15.3',
+        name: 'LG Smart TV (192.168.15.3)',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+
+      final controller = await createController(
+        factory: RecordingDriver.new,
+        discoveryRunner: ({timeout = const Duration(seconds: 4), knownIp}) async =>
+            [swappedChromecast, swappedLg],
+      );
+      await controller.removeSavedDevice(controller.activeDeviceId!);
+
+      // Estado salvo antes do reinício do roteador: LG em .2, Chromecast em .3
+      const savedLg = SavedDevice(
+        id: 'lg_webos_192_168_15_4',
+        name: 'Smart TV (192.168.15.4)',
+        ip: '192.168.15.2',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+      const savedChromecast = SavedDevice(
+        id: 'google_tv_192_168_15_3',
+        name: 'Chromecast / Google TV',
+        ip: '192.168.15.3',
+        brand: TvBrand.googleTv,
+        modelName: 'Chromecast',
+      );
+      await controller.saveOrUpdateDevice(savedLg);
+      await controller.saveOrUpdateDevice(savedChromecast, makeActive: true);
+      await controller.storageService.setClientKey(
+        'lg-key-49lf',
+        brand: savedLg.brand,
+        ip: savedLg.ip,
+        deviceId: savedLg.id,
+      );
+      await controller.storageService.setClientKey(
+        'gtv-cert-key',
+        brand: savedChromecast.brand,
+        ip: savedChromecast.ip,
+        deviceId: savedChromecast.id,
+      );
+
+      final lgDriver = controller.getSession(savedLg.id)!.driver as RecordingDriver;
+      final gtvDriver = controller.getSession(savedChromecast.id)!.driver as RecordingDriver;
+      lgDriver.failIps.add('192.168.15.2');
+      gtvDriver.failIps.add('192.168.15.3');
+
+      // Conectar Chromecast dispara fallback DHCP e reconcilia os dois aparelhos sem sobrescrever nenhum
+      await controller.connectDevice(savedChromecast.id);
+
+      expect(controller.savedDevices.length, 2);
+      expect(controller.getSession(savedChromecast.id)!.device.ip, '192.168.15.2');
+      expect(controller.getSession(savedLg.id)!.device.ip, '192.168.15.3');
+      expect(gtvDriver.connectedIps, ['192.168.15.3', '192.168.15.2']);
+      expect(gtvDriver.receivedTokens, ['gtv-cert-key', 'gtv-cert-key']);
+      expect(controller.isDeviceConnected(savedChromecast.id), isTrue);
+
+      // Agora conectar LG já vai direto ao novo IP .3 preservando sua client-key
+      await controller.connectDevice(savedLg.id);
+      expect(lgDriver.connectedIps, ['192.168.15.3']);
+      expect(lgDriver.receivedTokens, ['lg-key-49lf']);
+      expect(controller.isDeviceConnected(savedLg.id), isTrue);
+
+      // Identidade e porta ADB do Chromecast foram migradas junto com o IP
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('sixf_adb_identity_192.168.15.2'), '{"adb":"identity"}');
+      expect(prefs.getInt('sixf_adb_port_192.168.15.2'), 41234);
+      expect(prefs.getString('sixf_adb_identity_192.168.15.3'), isNull);
+      expect(prefs.getInt('sixf_adb_port_192.168.15.3'), isNull);
+
+      // Re-scan + connectToTv não cruza marcas nem sobrescreve cadastros
+      await controller.scanForTvs();
+      await controller.connectToTv(swappedChromecast);
+      expect(controller.activeDeviceId, savedChromecast.id);
+      expect(controller.currentBrand, TvBrand.googleTv);
+      await controller.connectToTv(swappedLg);
+      expect(controller.activeDeviceId, savedLg.id);
+      expect(controller.currentBrand, TvBrand.lgWebOs);
+      expect(controller.savedDevices.length, 2);
+    },
+  );
+
+  test(
+    'Troca cruzada de IPs entre duas TVs da mesma marca (modelos distintos) preserva credenciais individuais',
+    () async {
+      const tvSalaNew = DiscoveredTv(
+        ip: '192.168.15.3',
+        name: 'LG Sala',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+      const tvQuartoNew = DiscoveredTv(
+        ip: '192.168.15.2',
+        name: 'LG Quarto',
+        brand: TvBrand.lgWebOs,
+        modelName: '55C1PSA',
+      );
+
+      final controller = await createController(
+        factory: RecordingDriver.new,
+        discoveryRunner: ({timeout = const Duration(seconds: 4), knownIp}) async =>
+            [tvSalaNew, tvQuartoNew],
+      );
+      await controller.removeSavedDevice(controller.activeDeviceId!);
+
+      const sala = SavedDevice(
+        id: 'lg_sala',
+        name: 'Sala',
+        ip: '192.168.15.2',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+      const quarto = SavedDevice(
+        id: 'lg_quarto',
+        name: 'Quarto',
+        ip: '192.168.15.3',
+        brand: TvBrand.lgWebOs,
+        modelName: '55C1PSA',
+      );
+      await controller.saveOrUpdateDevice(sala);
+      await controller.saveOrUpdateDevice(quarto);
+      await controller.storageService.setClientKey(
+        'key-sala',
+        brand: TvBrand.lgWebOs,
+        ip: sala.ip,
+        deviceId: sala.id,
+      );
+      await controller.storageService.setClientKey(
+        'key-quarto',
+        brand: TvBrand.lgWebOs,
+        ip: quarto.ip,
+        deviceId: quarto.id,
+      );
+
+      await controller.scanForTvs();
+
+      expect(controller.savedDevices.length, 2);
+      expect(controller.getSession('lg_sala')!.device.ip, '192.168.15.3');
+      expect(controller.getSession('lg_quarto')!.device.ip, '192.168.15.2');
+      expect(
+        controller.storageService.getClientKey(
+          brand: TvBrand.lgWebOs,
+          ip: '192.168.15.3',
+          deviceId: 'lg_sala',
+        ),
+        'key-sala',
+      );
+      expect(
+        controller.storageService.getClientKey(
+          brand: TvBrand.lgWebOs,
+          ip: '192.168.15.2',
+          deviceId: 'lg_quarto',
+        ),
+        'key-quarto',
+      );
+    },
+  );
+
+  test(
+    'Queda inesperada de sessão reconecta automaticamente e reconcilia novo IP; desconexão manual não reconecta',
+    () async {
+      const movedLg = DiscoveredTv(
+        ip: '192.168.15.9',
+        name: 'TV da Sala',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+      final controller = await createController(
+        factory: RecordingDriver.new,
+        discoveryRunner: ({timeout = const Duration(seconds: 4), knownIp}) async => [movedLg],
+        enableAutoReconnect: true,
+        autoReconnectDelays: const [Duration(milliseconds: 20), Duration(milliseconds: 40)],
+      );
+      await controller.removeSavedDevice(controller.activeDeviceId!);
+
+      const saved = SavedDevice(
+        id: 'lg_sala_auto',
+        name: 'TV da Sala',
+        ip: '192.168.15.2',
+        brand: TvBrand.lgWebOs,
+        modelName: '49LF5900-SA',
+      );
+      await controller.saveOrUpdateDevice(saved, makeActive: true);
+      await controller.storageService.setClientKey(
+        'lg-token-auto',
+        brand: saved.brand,
+        ip: saved.ip,
+        deviceId: saved.id,
+      );
+
+      final driver = controller.driver as RecordingDriver;
+      await controller.connectDevice(saved.id);
+      expect(controller.isConnected, isTrue);
+
+      // Simula queda inesperada do socket após o roteador mudar o IP da TV para .9
+      driver.failIps.add('192.168.15.2');
+      driver.connectionState = DeviceConnectionState.disconnected;
+      driver.onStateChanged?.call(DeviceConnectionState.disconnected);
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(controller.isConnected, isTrue);
+      expect(controller.activeDevice!.ip, '192.168.15.9');
+
+      // Desconexão manual não deve disparar reconexão automática
+      final attemptsBeforeManual = driver.connectedIps.length;
+      controller.disconnectDevice(saved.id);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(controller.isConnected, isFalse);
+      expect(driver.connectedIps.length, attemptsBeforeManual);
     },
   );
 }

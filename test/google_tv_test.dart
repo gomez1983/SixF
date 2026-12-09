@@ -726,4 +726,55 @@ void main() {
       );
     },
   );
+
+  test(
+    'successful reconnect resets retry counter for future drops',
+    () async {
+      final context = server.context()
+        ..setTrustedCertificatesBytes(utf8.encode(client.certificate));
+      final control = await SecureServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+        context,
+        requestClientCertificate: true,
+        requireClientCertificate: true,
+      );
+      final sockets = <SecureSocket>[];
+      var connections = 0;
+      final sub = control.listen((socket) {
+        connections++;
+        sockets.add(socket);
+        socket.listen((_) {}, onError: (Object _) {});
+        socket.add(TvWire.frame(TvWire.bytes(40, TvWire.number(1, 1))));
+      }, onError: (Object _) {});
+      final driver = GoogleTvDriver(
+        controlPort: control.port,
+        reconnectDelays: const [
+          Duration(milliseconds: 20),
+          Duration(milliseconds: 20),
+        ],
+      );
+      addTearDown(() async {
+        driver.disconnect();
+        for (final socket in sockets) {
+          socket.destroy();
+        }
+        await sub.cancel();
+        await control.close();
+      });
+
+      expect(
+        await driver.connect(ipAddress: '127.0.0.1', authToken: client.encode()),
+        isTrue,
+      );
+
+      // 3 independent drops exceed reconnectDelays.length (2) unless reset on connect
+      for (var drop = 1; drop <= 3; drop++) {
+        sockets.last.destroy();
+        await eventually(() => connections == drop + 1 && driver.isConnected);
+      }
+      expect(connections, 4);
+      expect(driver.isConnected, isTrue);
+    },
+  );
 }

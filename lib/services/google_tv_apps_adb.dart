@@ -75,6 +75,35 @@ class GoogleTvAppsAdb {
         'sixf_adb_port_$host',
       );
 
+  /// Migra a identidade RSA e a porta ADB quando o IP do Chromecast muda via DHCP,
+  /// preservando o pareamento existente sem sobrescrever outro aparelho no IP destino.
+  static Future<void> migrateHost(String oldHost, String newHost) async {
+    final from = oldHost.trim();
+    final to = newHost.trim();
+    if (from.isEmpty || to.isEmpty || from == to) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final oldIdentityKey = 'sixf_adb_identity_$from';
+    final newIdentityKey = 'sixf_adb_identity_$to';
+    final oldIdentity = prefs.getString(oldIdentityKey);
+    if (oldIdentity != null &&
+        oldIdentity.isNotEmpty &&
+        !prefs.containsKey(newIdentityKey)) {
+      await prefs.setString(newIdentityKey, oldIdentity);
+      await prefs.remove(oldIdentityKey);
+      _identities.remove(from);
+      _identities.remove(to);
+    }
+
+    final oldPortKey = 'sixf_adb_port_$from';
+    final newPortKey = 'sixf_adb_port_$to';
+    final oldPort = prefs.getInt(oldPortKey);
+    if (oldPort != null && !prefs.containsKey(newPortKey)) {
+      await prefs.setInt(newPortKey, oldPort);
+      await prefs.remove(oldPortKey);
+    }
+  }
+
   /// Aceita "37123" ou "192.168.0.50:37123" (como a TV exibe "Endereço IP e porta").
   static int? parsePort(String text) {
     final value = text.trim();

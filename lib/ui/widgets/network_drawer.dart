@@ -464,7 +464,10 @@ class _NetworkDrawerState extends State<NetworkDrawer> {
                           ),
                           const SizedBox(height: 8),
                           ...tvs.map((tv) {
-                            final isThisConnected = isConnected && controller.ipAddress == tv.ip;
+                            final isThisConnected =
+                                isConnected &&
+                                controller.ipAddress == tv.ip &&
+                                controller.currentBrand == tv.brand;
                             return Container(
                               margin: const EdgeInsets.only(bottom: 8),
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
