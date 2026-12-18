@@ -135,8 +135,29 @@ class _AppDrawerWidgetState extends State<AppDrawerWidget> {
       ],
     );
 
-    // Em alturas pequenas (paisagem, janela baixa) cabeçalho e painel ADB
-    // têm teto e rolam por dentro: a grade nunca é empurrada para fora.
+    final showAdbPanel =
+        isConnected &&
+        !isLoading &&
+        controller.currentBrand == TvBrand.googleTv &&
+        !apps.any((a) => a.id.startsWith('adb:'));
+
+    Widget buildAdbPanel() => FutureBuilder<bool>(
+      key: ValueKey('adb-panel-${controller.ipAddress}'),
+      future: GoogleTvAppsAdb.configured(controller.ipAddress),
+      builder: (context, snapshot) => GoogleTvAdbPanel(
+        host: controller.ipAddress,
+        wasConfigured: snapshot.data == true || controller.appsError != null,
+        onConnected: () async {
+          final host = controller.ipAddress;
+          if (mounted && controller.ipAddress == host) {
+            await controller.fetchInstalledApps(forceRefresh: true);
+          }
+        },
+      ),
+    );
+
+    // Em alturas pequenas (paisagem, janela baixa) o cabeçalho tem teto e rola
+    // por dentro: a grade ou o painel ADB nunca são empurrados para fora.
     return LayoutBuilder(
       builder: (context, box) => Padding(
         padding: EdgeInsets.symmetric(
@@ -158,82 +179,71 @@ class _AppDrawerWidgetState extends State<AppDrawerWidget> {
 
             SizedBox(height: widget.isEmbeddedInDesktop ? 8 : 12),
 
-            // Chromecast sem a lista ADB ativa: passo a passo + campos de porta e
-            // código dentro da própria gaveta (sem diálogo, sem outra tela).
-            if (isConnected &&
-                !isLoading &&
-                controller.currentBrand == TvBrand.googleTv &&
-                !apps.any((a) => a.id.startsWith('adb:')))
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: _cap(box.maxHeight, 0.4)),
+            if (showAdbPanel && apps.isEmpty)
+              Expanded(
                 child: SingleChildScrollView(
-                  child: FutureBuilder<bool>(
-                    key: ValueKey('adb-panel-${controller.ipAddress}'),
-                    future: GoogleTvAppsAdb.configured(controller.ipAddress),
-                    builder: (context, snapshot) => GoogleTvAdbPanel(
-                      host: controller.ipAddress,
-                      wasConfigured:
-                          snapshot.data == true || controller.appsError != null,
-                      onConnected: () async {
-                        final host = controller.ipAddress;
-                        if (mounted && controller.ipAddress == host) {
-                          await controller.fetchInstalledApps(
-                            forceRefresh: true,
-                          );
-                        }
-                      },
-                    ),
+                  physics: const BouncingScrollPhysics(),
+                  child: buildAdbPanel(),
+                ),
+              )
+            else ...[
+              // Chromecast com atalhos padrão abaixo: painel ADB com teto para
+              // manter a grade de atalhos visível.
+              if (showAdbPanel) ...[
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: _cap(box.maxHeight, 0.48),
+                  ),
+                  child: SingleChildScrollView(child: buildAdbPanel()),
+                ),
+                SizedBox(height: widget.isEmbeddedInDesktop ? 8 : 12),
+              ],
+              // 2. Campo de Pesquisa Instantânea (modo Liquid Glass)
+              if (showSearch && kGlassUi) ...[
+                _buildSearchField(context),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilterChip(
+                    label: const Text('Favoritos'),
+                    selected: _favoritesOnly,
+                    onSelected: (value) =>
+                        setState(() => _favoritesOnly = value),
+                    // Modo Liquid Glass: chip translúcido em vez do fundo opaco.
+                    backgroundColor: kGlassUi
+                        ? AppColors.surfaceInteractiveOf(context)
+                        : null,
+                    selectedColor: kGlassUi
+                        ? GlassTokens.of(context).tintBlue
+                        : null,
+                    surfaceTintColor: kGlassUi ? Colors.transparent : null,
+                    elevation: kGlassUi ? 0 : null,
+                    side: kGlassUi
+                        ? BorderSide(
+                            color: GlassTokens.of(context).rimLight.withValues(
+                              alpha: 0.5,
+                            ),
+                          )
+                        : null,
+                    shape: kGlassUi ? const StadiumBorder() : null,
+                    labelStyle: kGlassUi
+                        ? TextStyle(color: GlassTokens.of(context).label)
+                        : null,
                   ),
                 ),
-              ),
-            if (isConnected &&
-                !isLoading &&
-                controller.currentBrand == TvBrand.googleTv &&
-                !apps.any((a) => a.id.startsWith('adb:')))
-              SizedBox(height: widget.isEmbeddedInDesktop ? 8 : 12),
-            // 2. Campo de Pesquisa Instantânea (modo Liquid Glass)
-            if (showSearch && kGlassUi) ...[
-              _buildSearchField(context),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilterChip(
-                  label: const Text('Favoritos'),
-                  selected: _favoritesOnly,
-                  onSelected: (value) => setState(() => _favoritesOnly = value),
-                  // Modo Liquid Glass: chip translúcido em vez do fundo opaco.
-                  backgroundColor: kGlassUi
-                      ? AppColors.surfaceInteractiveOf(context)
-                      : null,
-                  selectedColor: kGlassUi
-                      ? GlassTokens.of(context).tintBlue
-                      : null,
-                  surfaceTintColor: kGlassUi ? Colors.transparent : null,
-                  elevation: kGlassUi ? 0 : null,
-                  side: kGlassUi
-                      ? BorderSide(
-                          color: GlassTokens.of(context).rimLight
-                              .withValues(alpha: 0.5),
-                        )
-                      : null,
-                  shape: kGlassUi ? const StadiumBorder() : null,
-                  labelStyle: kGlassUi
-                      ? TextStyle(color: GlassTokens.of(context).label)
-                      : null,
+                SizedBox(height: widget.isEmbeddedInDesktop ? 8 : 12),
+              ],
+
+              // 3. Área de Conteúdo: Grid de Apps ou Estados Vazios
+              Expanded(
+                child: _buildContent(
+                  context,
+                  controller,
+                  isConnected,
+                  isLoading,
+                  filteredApps,
                 ),
               ),
-              SizedBox(height: widget.isEmbeddedInDesktop ? 8 : 12),
             ],
-
-            // 3. Área de Conteúdo: Grid de Apps ou Estados Vazios
-            Expanded(
-              child: _buildContent(
-                context,
-                controller,
-                isConnected,
-                isLoading,
-                filteredApps,
-              ),
-            ),
           ],
         ),
       ),
@@ -254,15 +264,19 @@ class _AppDrawerWidgetState extends State<AppDrawerWidget> {
     final isGoogleTv = controller.currentBrand == TvBrand.googleTv;
     final hasAdb = controller.installedApps.any((a) => a.id.startsWith('adb:'));
     final title = isGoogleTv
-        ? (hasAdb ? 'Aplicativos do Chromecast' : 'Atalhos do Chromecast')
+        ? (hasAdb || totalApps == 0
+              ? 'Aplicativos do Chromecast'
+              : 'Atalhos do Chromecast')
         : 'Aplicativos & Atalhos';
     final showCount = isConnected && (!isGoogleTv || hasAdb);
     final unit = isGoogleTv
         ? 'aplicativos · ADB'
         : '${totalApps == 1 ? 'aplicativo' : 'aplicativos'} · ${controller.driver.brandDisplayName}';
-    final note = isConnected
-        ? 'Configure ADB para listar os apps instalados'
-        : 'Desconectado da Smart TV';
+    final note = !isConnected
+        ? 'Desconectado da Smart TV'
+        : (isGoogleTv && !hasAdb && totalApps == 0 && controller.appsError != null
+              ? 'Reconecte o ADB para listar os apps'
+              : 'Configure o ADB para listar os apps instalados');
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,

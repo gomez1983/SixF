@@ -46,12 +46,28 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
   bool _busy = false;
 
   /// Etapa 2: o pareamento está resolvido e só falta a porta de conexão.
-  /// Enquanto for `false`, a tela mostra apenas os campos do pareamento.
   bool _needsConnectionPort = false;
 
   /// O pareamento por código foi concluído nesta tela (aviso de sucesso).
   bool _pairedNow = false;
+
+  /// Usuário optou manualmente por refazer o pareamento com código.
+  bool _forcePairing = false;
   String? _error;
+
+  @override
+  void didUpdateWidget(covariant GoogleTvAdbPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.host != widget.host) {
+      _forcePairing = false;
+      _needsConnectionPort = false;
+      _pairedNow = false;
+      _error = null;
+      _pairPort.clear();
+      _code.clear();
+      _connPort.clear();
+    }
+  }
 
   @override
   void dispose() {
@@ -72,10 +88,11 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
       await widget.onConnected();
     } on AdbConnectionPortException catch (e) {
       if (!mounted) return;
+      final inReconnect = widget.wasConfigured && !_forcePairing && !e.paired;
       setState(() {
-        // Na primeira vez a troca de etapa já explica o que falta; a mensagem
-        // só vira erro se a porta digitada na etapa 2 também falhar.
-        _error = _needsConnectionPort ? e.message : null;
+        // No modo de reconexão ou se a porta digitada na etapa 2 falhou,
+        // exibe o aviso; na primeira troca após parear, o título já explica.
+        _error = (inReconnect || _needsConnectionPort) ? e.message : null;
         _pairedNow = _pairedNow || e.paired;
         _needsConnectionPort = true;
       });
@@ -96,8 +113,8 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
     final code = _code.text.trim();
     if (pairPort == null) {
       throw StateError(
-        'Informe a porta do código. Ela aparece na TV na mesma janela do '
-        'código de 6 dígitos.',
+        'Informe a porta da tela do código (o número depois dos ":" na tela '
+        '"Parear com o dispositivo").',
       );
     }
     if (code.length != 6) {
@@ -111,11 +128,14 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
     );
   });
 
-  /// Etapa 2: TV já pareada, conecta na porta informada.
+  /// Etapa 2 / reconexão manual: TV já pareada, conecta na porta informada.
   Future<void> _connectPort() => _run(() async {
     final connPort = GoogleTvAppsAdb.parsePort(_connPort.text);
     if (connPort == null) {
-      throw StateError('Informe a porta de conexão exibida na TV.');
+      throw StateError(
+        'Informe a porta exibida em "Endereço IP e porta" na tela '
+        '"Depuração por Wi-Fi".',
+      );
     }
     await widget.configure(widget.host, connPort);
   });
@@ -123,7 +143,21 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
   /// Sem novo pareamento: só procura a porta atual (TV já autorizada).
   Future<void> _retry() => _run(() => widget.configure(widget.host, null));
 
+  void _openPairing() => setState(() {
+    _forcePairing = true;
+    _needsConnectionPort = false;
+    _pairedNow = false;
+    _error = null;
+  });
+
+  void _backToReconnect() => setState(() {
+    _forcePairing = false;
+    _needsConnectionPort = false;
+    _error = null;
+  });
+
   void _backToPairing() => setState(() {
+    _forcePairing = widget.wasConfigured;
     _needsConnectionPort = false;
     _pairedNow = false;
     _error = null;
@@ -135,9 +169,10 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
     final highlight = AppColors.iconHighlightOf(context);
     final primary = AppColors.textPrimaryOf(context);
     final secondary = AppColors.textSecondaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
 
     Widget step(int n, InlineSpan text) => Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -174,11 +209,72 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
       style: const TextStyle(fontWeight: FontWeight.w700),
     );
 
-    InputDecoration field(String label, String hint) => InputDecoration(
-      labelText: label,
+    InputDecoration fieldDecoration(String hint) => InputDecoration(
       hintText: hint,
       isDense: true,
       border: const OutlineInputBorder(),
+    );
+
+    Widget labeledField({required String label, required Widget child}) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 5),
+            child,
+          ],
+        );
+
+    Widget headerRow({
+      required IconData icon,
+      required Color iconColor,
+      required String title,
+      Key? titleKey,
+    }) => Row(
+      children: [
+        Icon(icon, color: iconColor, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            key: titleKey,
+            style: TextStyle(
+              color: primary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    Widget callout(String text) => Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: highlight.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: highlight.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, color: highlight, size: 17),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: primary, fontSize: 12, height: 1.35),
+            ),
+          ),
+        ],
+      ),
     );
 
     final errorText = _error == null
@@ -199,42 +295,138 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
           )
         : Icon(icon, size: 18);
 
-    // Etapa 2: só a porta de conexão. Os campos do pareamento somem.
-    final connectionStep = <Widget>[
-      Row(
-        children: [
-          Icon(
-            _pairedNow ? Icons.check_circle_rounded : Icons.link_off_rounded,
-            color: _pairedNow ? AppColors.buttonGreen : highlight,
-            size: 20,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _pairedNow ? 'Pareado com a TV' : 'Falta a porta de conexão',
-              key: const ValueKey('adb-step-connection'),
-              style: TextStyle(
-                color: primary,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
+    Widget connPortField() => labeledField(
+      label: 'Porta da tela "Depuração por Wi-Fi"',
+      child: TextField(
+        key: const ValueKey('adb-conn-port'),
+        controller: _connPort,
+        focusNode: _connPortFocus,
+        enabled: !_busy,
+        keyboardType: TextInputType.number,
+        decoration: fieldDecoration('ex.: 37889'),
+        onSubmitted: (_) => _busy ? null : _connectPort(),
       ),
-      const SizedBox(height: 4),
+    );
+
+    // Visão 1: Reconexão rápida (TV já pareada antes, sem precisar de código).
+    List<Widget> buildReconnectView() => [
+      headerRow(
+        icon: Icons.link_off_rounded,
+        iconColor: highlight,
+        title: _needsConnectionPort
+            ? 'Falta a porta de conexão'
+            : 'Reconectar a lista de aplicativos',
+        titleKey: _needsConnectionPort
+            ? const ValueKey('adb-step-connection')
+            : null,
+      ),
+      const SizedBox(height: 6),
       Text(
-        'Falta só um número: o SixF não achou a porta de conexão sozinho.',
-        style: TextStyle(color: secondary, fontSize: 12),
+        _needsConnectionPort
+            ? 'O SixF não achou a porta de conexão sozinho. Digite a porta abaixo:'
+            : 'A Depuração por Wi-Fi foi desligada ou mudou de porta (o controle '
+                  'continua funcionando). Se sixf@remote aparece em '
+                  'Dispositivos pareados na TV, você não precisa de código:',
+        style: TextStyle(color: secondary, fontSize: 12, height: 1.35),
       ),
       const SizedBox(height: 10),
       step(
         1,
         TextSpan(
           children: [
-            const TextSpan(text: 'Na TV, volte para a tela '),
+            const TextSpan(text: 'Na TV, abra '),
+            b(
+              'Configurações › Sistema › Opções do desenvolvedor › '
+              'Depuração por Wi-Fi',
+            ),
+            const TextSpan(text: ' e marque '),
+            b('Ativado'),
+            const TextSpan(text: '.'),
+          ],
+        ),
+      ),
+      const SizedBox(height: 4),
+      if (_needsConnectionPort)
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _retry,
+          icon: spinnerOr(Icons.refresh_rounded),
+          label: const Text('Tentar de novo'),
+        )
+      else
+        FilledButton.icon(
+          onPressed: _busy ? null : _retry,
+          icon: spinnerOr(Icons.refresh_rounded),
+          label: const Text('Tentar de novo'),
+        ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Divider(height: 1, color: borderSubtle),
+      ),
+      Text.rich(
+        TextSpan(
+          children: [
+            const TextSpan(text: 'Ou informe a porta manualmente: na tela '),
             b('Depuração por Wi-Fi'),
-            const TextSpan(text: ' (feche a janela do código).'),
+            const TextSpan(text: ' (onde aparece '),
+            b('Ativado'),
+            const TextSpan(text: '), olhe em '),
+            b('Endereço IP e porta'),
+            const TextSpan(text: ' e digite o número depois dos “:”.'),
+          ],
+        ),
+        style: TextStyle(color: secondary, fontSize: 12, height: 1.35),
+      ),
+      const SizedBox(height: 8),
+      connPortField(),
+      ?errorText,
+      const SizedBox(height: 10),
+      if (_needsConnectionPort)
+        FilledButton.icon(
+          onPressed: _busy ? null : _connectPort,
+          icon: spinnerOr(Icons.link_rounded),
+          label: const Text('Conectar'),
+        )
+      else
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _connectPort,
+          icon: spinnerOr(Icons.link_rounded),
+          label: const Text('Conectar pela porta'),
+        ),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: _busy ? null : _openPairing,
+        child: const Text('Parear de novo com código'),
+      ),
+      Text(
+        'Use só se sixf@remote sumiu de Dispositivos pareados.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: secondary, fontSize: 11),
+      ),
+    ];
+
+    // Visão 2: Etapa 2 pós-pareamento (pedindo apenas a porta de conexão).
+    List<Widget> buildPostPairingConnectionView() => [
+      headerRow(
+        icon: Icons.check_circle_rounded,
+        iconColor: AppColors.buttonGreen,
+        title: 'Pareado com a TV',
+        titleKey: const ValueKey('adb-step-connection'),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'Falta só um número: o SixF não achou a porta de conexão sozinho.',
+        style: TextStyle(color: secondary, fontSize: 12, height: 1.35),
+      ),
+      const SizedBox(height: 10),
+      step(
+        1,
+        TextSpan(
+          children: [
+            const TextSpan(text: 'Na TV, feche a tela do código para voltar à tela '),
+            b('Depuração por Wi-Fi'),
+            const TextSpan(text: ' (onde aparece '),
+            b('Ativado'),
+            const TextSpan(text: ').'),
           ],
         ),
       ),
@@ -242,69 +434,44 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
         2,
         TextSpan(
           children: [
+            b('Atenção: agora a porta é outra. '),
             const TextSpan(text: 'Em '),
             b('Endereço IP e porta'),
-            const TextSpan(text: ', digite aqui o número depois dos “:”.'),
+            const TextSpan(text: ' dessa tela, digite o número depois dos “:”.'),
           ],
         ),
       ),
-      const SizedBox(height: 6),
-      TextField(
-        key: const ValueKey('adb-conn-port'),
-        controller: _connPort,
-        focusNode: _connPortFocus,
-        enabled: !_busy,
-        keyboardType: TextInputType.number,
-        decoration: field('Porta de conexão', 'ex.: 46761'),
-        onSubmitted: (_) => _busy ? null : _connectPort(),
-      ),
+      const SizedBox(height: 4),
+      connPortField(),
       ?errorText,
       const SizedBox(height: 10),
-      Row(
-        children: [
-          Expanded(
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _connectPort,
-              icon: spinnerOr(Icons.link_rounded),
-              label: const Text('Conectar'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: _busy ? null : _backToPairing,
-            child: const Text('Parear de novo'),
-          ),
-        ],
+      FilledButton.icon(
+        onPressed: _busy ? null : _connectPort,
+        icon: spinnerOr(Icons.link_rounded),
+        label: const Text('Conectar'),
+      ),
+      const SizedBox(height: 4),
+      TextButton(
+        onPressed: _busy ? null : _backToPairing,
+        child: const Text('Parear de novo'),
       ),
     ];
 
-    // Etapa 1: só a porta do código e o código.
-    final pairingStep = <Widget>[
-      Row(
-        children: [
-          Icon(Icons.link_off_rounded, color: highlight, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              widget.wasConfigured
-                  ? 'Reconectar a lista de aplicativos'
-                  : 'Mostrar os aplicativos do Chromecast',
-              style: TextStyle(
-                color: primary,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
+    // Visão 3: Pareamento com código de 6 dígitos (1ª vez ou forçado pelo usuário).
+    List<Widget> buildPairingView() => [
+      headerRow(
+        icon: Icons.link_off_rounded,
+        iconColor: highlight,
+        title: widget.wasConfigured
+            ? 'Parear novamente com a TV'
+            : 'Mostrar os aplicativos do Chromecast',
       ),
-      const SizedBox(height: 4),
+      const SizedBox(height: 6),
       Text(
         widget.wasConfigured
-            ? 'A conexão ADB caiu (o controle continua funcionando). '
-                  'Faça isto no Chromecast:'
+            ? 'Gere um novo código se o pareamento foi removido da TV:'
             : 'Faça isto uma vez no Chromecast:',
-        style: TextStyle(color: secondary, fontSize: 12),
+        style: TextStyle(color: secondary, fontSize: 12, height: 1.35),
       ),
       const SizedBox(height: 10),
       step(
@@ -312,9 +479,12 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
         TextSpan(
           children: [
             const TextSpan(text: 'Abra '),
-            b('Configurações › Sistema › Opções do desenvolvedor'),
-            const TextSpan(text: ' e ative '),
-            b('Depuração por Wi-Fi'),
+            b(
+              'Configurações › Sistema › Opções do desenvolvedor › '
+              'Depuração por Wi-Fi',
+            ),
+            const TextSpan(text: ' e marque '),
+            b('Ativado'),
             const TextSpan(text: '.'),
           ],
         ),
@@ -323,86 +493,72 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
         2,
         TextSpan(
           children: [
-            const TextSpan(text: 'Entre em '),
-            b('Depuração por Wi-Fi'),
-            const TextSpan(text: ' e toque em '),
+            const TextSpan(text: 'Toque em '),
             b('Parear o dispositivo com um código de pareamento'),
+            const TextSpan(
+              text:
+                  '. A TV abre a tela escura “Parear com o dispositivo” com '
+                  'um código de 6 dígitos e um novo ',
+            ),
+            b('Endereço IP e porta'),
             const TextSpan(text: '.'),
           ],
         ),
       ),
-      step(
-        3,
-        TextSpan(
-          children: [
-            const TextSpan(text: 'A TV abre uma janela com o '),
-            b('código de 6 dígitos'),
-            const TextSpan(text: ' e um '),
-            b('Endereço IP e porta'),
-            const TextSpan(text: '. Digite aqui os dois: a '),
-            b('porta dessa janela'),
-            const TextSpan(text: ' (o número depois dos “:”) e o código.'),
-          ],
+      const SizedBox(height: 2),
+      callout(
+        'Atenção às duas portas: a TV mostra uma porta na tela '
+        '“Depuração por Wi-Fi” e outra porta diferente na tela do código. '
+        'Use aqui a porta da tela do código de 6 dígitos.',
+      ),
+      const SizedBox(height: 12),
+      labeledField(
+        label: 'Código de pareamento por Wi-Fi (6 dígitos)',
+        child: TextField(
+          key: const ValueKey('adb-pair-code'),
+          controller: _code,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: fieldDecoration('ex.: 479888').copyWith(counterText: ''),
         ),
       ),
-      const SizedBox(height: 6),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              key: const ValueKey('adb-pair-port'),
-              controller: _pairPort,
-              enabled: !_busy,
-              keyboardType: TextInputType.number,
-              decoration: field('Porta do código', 'ex.: 37123'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              key: const ValueKey('adb-pair-code'),
-              controller: _code,
-              enabled: !_busy,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: field(
-                'Código',
-                '6 dígitos',
-              ).copyWith(counterText: ''),
-              onSubmitted: (_) => _busy ? null : _pair(),
-            ),
-          ),
-        ],
+      const SizedBox(height: 10),
+      labeledField(
+        label: 'Porta da tela do código (número após “:”)',
+        child: TextField(
+          key: const ValueKey('adb-pair-port'),
+          controller: _pairPort,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          decoration: fieldDecoration('ex.: 37457'),
+          onSubmitted: (_) => _busy ? null : _pair(),
+        ),
       ),
       ?errorText,
-      const SizedBox(height: 10),
-      Row(
-        children: [
-          Expanded(
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _pair,
-              icon: spinnerOr(Icons.link_rounded),
-              label: const Text('Conectar'),
-            ),
-          ),
-          if (widget.wasConfigured) ...[
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: _busy ? null : _retry,
-              child: const Text('Tentar de novo'),
-            ),
-          ],
-        ],
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: _busy ? null : _pair,
+        icon: spinnerOr(Icons.link_rounded),
+        label: const Text('Conectar'),
       ),
       if (widget.wasConfigured) ...[
-        const SizedBox(height: 6),
-        Text(
-          'Se a TV já foi pareada antes, basta ativar a Depuração por Wi-Fi '
-          '(passo 1) e tocar em Tentar de novo.',
-          style: TextStyle(color: secondary, fontSize: 11),
+        const SizedBox(height: 4),
+        TextButton(
+          onPressed: _busy ? null : _backToReconnect,
+          child: const Text('Voltar para reconexão rápida'),
         ),
       ],
     ];
+
+    final List<Widget> content;
+    if (_pairedNow && _needsConnectionPort) {
+      content = buildPostPairingConnectionView();
+    } else if (widget.wasConfigured && !_forcePairing) {
+      content = buildReconnectView();
+    } else {
+      content = buildPairingView();
+    }
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -414,7 +570,7 @@ class _GoogleTvAdbPanelState extends State<GoogleTvAdbPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
-        children: _needsConnectionPort ? connectionStep : pairingStep,
+        children: content,
       ),
     );
   }
