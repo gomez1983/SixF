@@ -536,6 +536,10 @@ class GoogleTvDriver extends TvDriver {
 
   @override
   void sendKey(RemoteKey key) => _key(keyCodes[key]!);
+
+  /// KEYCODE_MEDIA_PLAY_PAUSE: uma tecla só para reproduzir e pausar.
+  void playPause() => _key(85);
+
   @override
   void sendDigit(int digit) {
     if (digit >= 0 && digit <= 9) _key(7 + digit);

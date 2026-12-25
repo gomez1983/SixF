@@ -1445,6 +1445,58 @@ class RemoteController extends ChangeNotifier {
     _logAction('Entrada: TV Digital');
   }
 
+  // --- Alternância TV <-> Chromecast (atalho do deck) ---
+
+  DeviceSession? _firstSession(bool Function(DeviceSession session) test) {
+    for (final device in _savedDevices) {
+      final session = _sessions[device.id];
+      if (session != null && test(session)) return session;
+    }
+    return null;
+  }
+
+  /// Aparelho para onde [toggleTvAndChromecast] leva o controle, ou `null`
+  /// quando falta cadastrar a TV ou o Chromecast.
+  DeviceSession? get toggleTarget {
+    if (currentBrand != TvBrand.googleTv) {
+      return _firstSession((s) => s.device.brand == TvBrand.googleTv);
+    }
+    final volume = _volumeSession;
+    if (volume != null && volume.device.brand != TvBrand.googleTv) return volume;
+    return _firstSession((s) => s.device.brand != TvBrand.googleTv);
+  }
+
+  /// Passa o controle da TV para o Chromecast e vice-versa, conectando o
+  /// destino se preciso. A TV continua exibindo o que já estava na tela.
+  ///
+  /// Retorna `true` se o destino terminou conectado.
+  Future<bool> toggleTvAndChromecast() async {
+    final target = toggleTarget;
+    if (target == null) return false;
+    setActiveDevice(target.device.id);
+    if (!target.isConnected) await connectDevice(target.device.id);
+    return target.isConnected;
+  }
+
+  /// Liga por Wake-on-LAN a TV ativa que não responde e segue tentando
+  /// conectar. Retorna `false` se a TV não tem um endereço MAC válido.
+  bool wakeActiveTv() {
+    final session = activeSession;
+    if (session == null ||
+        WakeOnLanService.parseMacAddress(session.device.mac) == null) {
+      return false;
+    }
+    unawaited(WakeOnLanService.wake(session.device.mac));
+    session.isPoweredOn = true;
+    session.shouldMaintainConnection = true;
+    _isPoweredOn = true;
+    _cancelSessionReconnect(session, resetAttempts: true);
+    _scheduleSessionReconnect(session);
+    _logAction('Enviando Wake-on-LAN para ligar a TV');
+    notifyListeners();
+    return true;
+  }
+
   // --- Controles Multimídia ---
 
   final Map<String, String> _mediaSelections = {};
@@ -1462,6 +1514,14 @@ class RemoteController extends ChangeNotifier {
   void mediaPause() {
     driver.sendKey(RemoteKey.pause);
     _logAction('Media Pause');
+  }
+
+  /// Alterna reproduzir/pausar no Chromecast, que tem tecla única para isso.
+  void mediaPlayPause() {
+    final active = driver;
+    if (active is! GoogleTvDriver) return;
+    active.playPause();
+    _logAction('Media Play/Pause');
   }
 
   void mediaStop() {

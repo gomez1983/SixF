@@ -1,0 +1,222 @@
+{
+  "Author": "Local",
+  "Name": "SixF Atalhos",
+  "Description": "Atalhos do SixF Remote para a TV e o Chromecast, sem internet.",
+  "Category": "SixF",
+  "CategoryIcon": "assets/icon.png",
+  "Icon": "assets/icon.png",
+  "Version": "1.2.0",
+  "UUID": "com.ulanzi.ulanzideck.sixflocal",
+  "CodePath": "app/index.js",
+  "Type": "JavaScript",
+  "PrivateAPI": true,
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinVersion": "2.1.0"
+  },
+  "Actions": [
+    {
+      "Name": "Trocar aparelho",
+      "Tooltip": "Passa o controle entre a TV e o Chromecast",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.device",
+      "Icon": "assets/chromecast.png",
+      "States": [
+        {
+          "Name": "Ir para o Chromecast",
+          "Image": "assets/chromecast.png"
+        },
+        {
+          "Name": "Ir para a TV",
+          "Image": "assets/lg.png"
+        }
+      ]
+    },
+    {
+      "Name": "Ligar/Desligar",
+      "Tooltip": "Liga ou desliga o aparelho ativo",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.power",
+      "Icon": "assets/power.png",
+      "States": [
+        {
+          "Name": "Ligar",
+          "Image": "assets/power.png"
+        }
+      ]
+    },
+    {
+      "Name": "Cima",
+      "Tooltip": "Seta para cima",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.up",
+      "Icon": "assets/cima.png",
+      "States": [
+        {
+          "Name": "Cima",
+          "Image": "assets/cima.png"
+        }
+      ]
+    },
+    {
+      "Name": "Baixo",
+      "Tooltip": "Seta para baixo",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.down",
+      "Icon": "assets/baixo.png",
+      "States": [
+        {
+          "Name": "Baixo",
+          "Image": "assets/baixo.png"
+        }
+      ]
+    },
+    {
+      "Name": "Esquerda",
+      "Tooltip": "Seta para a esquerda",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.left",
+      "Icon": "assets/esq.png",
+      "States": [
+        {
+          "Name": "Esquerda",
+          "Image": "assets/esq.png"
+        }
+      ]
+    },
+    {
+      "Name": "Direita",
+      "Tooltip": "Seta para a direita",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.right",
+      "Icon": "assets/dir.png",
+      "States": [
+        {
+          "Name": "Direita",
+          "Image": "assets/dir.png"
+        }
+      ]
+    },
+    {
+      "Name": "OK",
+      "Tooltip": "Confirma",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.ok",
+      "Icon": "assets/ok.png",
+      "States": [
+        {
+          "Name": "OK",
+          "Image": "assets/ok.png"
+        }
+      ]
+    },
+    {
+      "Name": "Voltar",
+      "Tooltip": "Voltar do aparelho ativo",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.back",
+      "Icon": "assets/voltar.png",
+      "States": [
+        {
+          "Name": "Voltar",
+          "Image": "assets/voltar.png"
+        }
+      ]
+    },
+    {
+      "Name": "Home",
+      "Tooltip": "Tela inicial do aparelho ativo",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.home",
+      "Icon": "assets/home.png",
+      "States": [
+        {
+          "Name": "Home",
+          "Image": "assets/home.png"
+        }
+      ]
+    },
+    {
+      "Name": "TV Digital / Play",
+      "Tooltip": "TV Digital na TV; reproduzir e pausar no Chromecast",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.source1",
+      "Icon": "assets/tv.png",
+      "States": [
+        {
+          "Name": "TV Digital",
+          "Image": "assets/tv.png"
+        },
+        {
+          "Name": "Play/Pause",
+          "Image": "assets/playpause.png"
+        }
+      ]
+    },
+    {
+      "Name": "Ver Chromecast / Netflix",
+      "Tooltip": "TV: mostra o Chromecast na tela (HDMI 1). Chromecast: abre a Netflix",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.source2",
+      "Icon": "assets/chromecast_tela.png",
+      "States": [
+        {
+          "Name": "Ver Chromecast",
+          "Image": "assets/chromecast_tela.png"
+        },
+        {
+          "Name": "Netflix",
+          "Image": "assets/netflix.png"
+        }
+      ]
+    },
+    {
+      "Name": "Menu / YouTube",
+      "Tooltip": "TV: abre o menu. Chromecast: abre o YouTube",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.youtube",
+      "Icon": "assets/menu.png",
+      "States": [
+        {
+          "Name": "Menu",
+          "Image": "assets/menu.png"
+        },
+        {
+          "Name": "YouTube",
+          "Image": "assets/youtube.png"
+        }
+      ]
+    },
+    {
+      "Name": "Volume da TV",
+      "Tooltip": "Girar: volume da TV. Pressionar: mudo",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.volume",
+      "Icon": "assets/volume.png",
+      "States": [
+        {
+          "Name": "Volume",
+          "Image": "assets/volume.png"
+        },
+        {
+          "Name": "Mudo",
+          "Image": "assets/mudo.png"
+        }
+      ],
+      "Controllers": [
+        "Encoder"
+      ]
+    },
+    {
+      "Name": "Canal / Avançar",
+      "Tooltip": "Na TV: canais e entradas. No Chromecast: retroceder, avançar e pausar",
+      "UUID": "com.ulanzi.ulanzideck.sixflocal.channel",
+      "Icon": "assets/canal.png",
+      "States": [
+        {
+          "Name": "Canal",
+          "Image": "assets/canal.png"
+        },
+        {
+          "Name": "Avançar",
+          "Image": "assets/avancar.png"
+        }
+      ],
+      "Controllers": [
+        "Encoder"
+      ]
+    }
+  ]
+}

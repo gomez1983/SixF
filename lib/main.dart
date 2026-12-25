@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'controllers/media_cast_controller.dart';
 import 'controllers/remote_controller.dart';
+import 'services/deck_bridge_service.dart';
 import 'services/edge_widget_service.dart';
 import 'services/tray_service.dart';
 import 'services/volume_key_service.dart';
@@ -47,6 +50,7 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
     with WindowListener, WidgetsBindingObserver {
   late final RemoteController _remoteController;
   late final MediaCastController _mediaCastController;
+  DeckBridgeService? _deckBridge;
 
   @override
   void initState() {
@@ -81,12 +85,27 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
       await _remoteController.ready;
       if (mounted) {
         EdgeWidgetService().init(_remoteController);
+        await _startDeckBridge();
       }
     }
     try {
       await TrayService().init(_remoteController);
     } catch (e) {
       debugPrint('[Desktop] Erro TrayService: $e');
+    }
+  }
+
+  /// Ponte local usada pelo plugin do Ulanzi. Falhar aqui não afeta o app.
+  Future<void> _startDeckBridge() async {
+    try {
+      final bridge = DeckBridgeService(
+        _remoteController,
+        directory: await getApplicationSupportDirectory(),
+      );
+      _deckBridge = bridge;
+      await bridge.start();
+    } catch (e) {
+      debugPrint('[Desktop] Erro DeckBridgeService: $e');
     }
   }
 
@@ -125,6 +144,7 @@ class _SixFRemoteAppState extends State<SixFRemoteApp>
       windowManager.removeListener(this);
       EdgeWidgetService().dispose();
     }
+    unawaited(_deckBridge?.stop());
     VolumeKeyService().dispose();
     _remoteController.removeListener(_onControllerChanged);
     _remoteController.dispose();
