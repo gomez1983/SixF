@@ -198,11 +198,11 @@ class RemoteController extends ChangeNotifier {
   bool get isConnected => activeSession?.isConnected ?? _isConnected;
   bool get isConnecting => activeSession?.isConnecting ?? _isConnecting;
   bool get isPoweredOn => activeSession?.isPoweredOn ?? _isPoweredOn;
-  bool get isMuted => _volumeSession?.isMuted ?? _isMuted;
+  bool get isMuted => volumeSession?.isMuted ?? _isMuted;
   bool get isWaitingPairing => activeSession?.isWaitingPairing ?? _isWaitingPairing;
   bool get isScanningTvs => _isScanningTvs;
   bool get shouldMaintainConnection => activeSession?.shouldMaintainConnection ?? _shouldMaintainConnection;
-  int get volumeLevel => _volumeSession?.volumeLevel ?? _volumeLevel;
+  int get volumeLevel => volumeSession?.volumeLevel ?? _volumeLevel;
   int get currentChannel => activeSession?.currentChannel ?? _currentChannel;
   String get ipAddress => activeSession?.device.ip ?? _ipAddress;
   String get macAddress => activeSession?.device.mac ?? _macAddress;
@@ -399,15 +399,18 @@ class RemoteController extends ChangeNotifier {
       _syncActiveFields();
       notifyListeners();
 
-      final activeDev = activeDevice;
-      if (activeDev != null && !Platform.environment.containsKey('FLUTTER_TEST')) {
-        final savedKey = storageService.getClientKey(
-          brand: activeDev.brand,
-          ip: activeDev.ip,
-          deviceId: activeDev.id,
-        );
-        if (savedKey != null && savedKey.isNotEmpty) {
-          unawaited(connectDevice(activeDev.id));
+      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        // Com o Chromecast ativo, o volume é o da TV: sem conectá-la também,
+        // os primeiros toques de volume se perderiam.
+        for (final dev in {?activeDevice, ?volumeSession?.device}) {
+          final savedKey = storageService.getClientKey(
+            brand: dev.brand,
+            ip: dev.ip,
+            deviceId: dev.id,
+          );
+          if (savedKey != null && savedKey.isNotEmpty) {
+            unawaited(connectDevice(dev.id));
+          }
         }
       }
     } catch (e) {
@@ -539,6 +542,7 @@ class RemoteController extends ChangeNotifier {
     driver.onVolumeStatusChanged = (volume, isMuted) {
       if (!_isCurrent(session, operation)) return;
       session.volumeLevel = volume;
+      session.volumeKnown = true;
       session.isMuted = isMuted;
 
       if (_activeDeviceId == session.device.id) {
@@ -1253,14 +1257,17 @@ class RemoteController extends ChangeNotifier {
     final televisions = _sessions.values.where((s)=>s.device.brand != TvBrand.googleTv).toList();
     return televisions.length == 1 ? televisions.single.device.id : activeDeviceId;
   }
-  DeviceSession? get _volumeSession => _sessions[volumeTargetId];
+
+  /// Aparelho cujo volume os botões ajustam: com o Chromecast ativo, é o
+  /// escolhido em "Controlar volume de" (o dele costuma ser fixo no HDMI).
+  DeviceSession? get volumeSession => _sessions[volumeTargetId];
   Future<void> setVolumeTarget(String id) async {
     final active=activeDeviceId;
     if(active==null || !_sessions.containsKey(id)) return;
     await storageService.setVolumeTarget(active,id); notifyListeners();
   }
   bool _prepareVolume() {
-    final target=_volumeSession;
+    final target=volumeSession;
     if(target==null || !target.isConnected) {
       _logAction('Conecte o aparelho escolhido para controlar o volume.'); return false;
     }
@@ -1271,7 +1278,7 @@ class RemoteController extends ChangeNotifier {
 
   void volumeUp() {
     if (currentBrand == TvBrand.googleTv && !_prepareVolume()) return;
-    final session = _volumeSession;
+    final session = volumeSession;
     if (session != null) {
       if (session.volumeLevel < 100) {
         session.volumeLevel++;
@@ -1292,7 +1299,7 @@ class RemoteController extends ChangeNotifier {
 
   void volumeDown() {
     if (currentBrand == TvBrand.googleTv && !_prepareVolume()) return;
-    final session = _volumeSession;
+    final session = volumeSession;
     if (session != null) {
       if (session.volumeLevel > 0) {
         session.volumeLevel--;
@@ -1313,7 +1320,7 @@ class RemoteController extends ChangeNotifier {
 
   void toggleMute() {
     if (currentBrand == TvBrand.googleTv && !_prepareVolume()) return;
-    final session = _volumeSession;
+    final session = volumeSession;
     final newMute = !isMuted;
     if (session != null) {
       session.isMuted = newMute;
@@ -1461,7 +1468,7 @@ class RemoteController extends ChangeNotifier {
     if (currentBrand != TvBrand.googleTv) {
       return _firstSession((s) => s.device.brand == TvBrand.googleTv);
     }
-    final volume = _volumeSession;
+    final volume = volumeSession;
     if (volume != null && volume.device.brand != TvBrand.googleTv) return volume;
     return _firstSession((s) => s.device.brand != TvBrand.googleTv);
   }

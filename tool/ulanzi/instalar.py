@@ -6,6 +6,11 @@ Uso:  python tool/ulanzi/instalar.py            (com o Ulanzi Studio fechado)
 Troca a tecla 5 da fileira 2 da pagina 1 pela pasta de atalhos do SixF. Antes,
 copia o perfil para %LOCALAPPDATA%\\UlanziDeck-backup. Rodar de novo atualiza o
 plugin e os icones das teclas do SixF, sem mexer na posicao delas.
+
+Botoes giratorios: o 1o e sempre o volume do Windows, em todas as telas do deck.
+Na tela do SixF, o 2o e canal/video e o 3o e o volume da TV
+(ou do aparelho escolhido no SixF em "Controlar volume de").
+A pasta "ajustes" corrige os plugins locais de volume do Spotify e do app ativo.
 """
 import argparse
 import copy
@@ -32,7 +37,9 @@ TECLAS = {
     "0_1": "back", "1_1": "left", "2_1": "ok", "3_1": "right", "4_1": "source2",
     "0_2": "device", "1_2": "youtube", "2_2": "down",
 }
-GIRATORIOS = {"2_3": "volume", "3_3": "channel"}
+GIRATORIOS = {"3_3": "channel", "4_3": "volume"}
+WINDOWS = "2_3"
+AJUSTES = ("com.andre.spotifyvolume.ulanziPlugin", "com.andre.activevolume.ulanziPlugin")
 
 
 def ler(p):
@@ -66,6 +73,25 @@ def clonar(acao, origem, destino):
     return nova
 
 
+def volume_do_windows(acao):
+    giro = acao.get("ActionParam", {}).get("knob_rotate_left", {})
+    return acao["Action"] == "com.ulanzi.ulanzideck.system.multimedia" and giro.get("Hotkey") == "Volumn_Down"
+
+
+def rotular_windows(perfis, icone):
+    """Da ao volume do Windows o mesmo icone e legenda em todas as telas que o tem."""
+    total = 0
+    for arquivo in sorted(perfis.glob("*/Profiles/*/manifest.json")):
+        pagina = ler(arquivo)
+        for controle in pagina.get("Controllers") or []:
+            acao = (controle.get("Actions") or {}).get(WINDOWS)
+            if controle.get("Type") == "Encoder" and acao and volume_do_windows(acao):
+                acao["ViewParam"] = [{**imagem(icone, arquivo.parent), "Text": "Windows"}]
+                gravar(arquivo, pagina)
+                total += 1
+    print("Volume do Windows identificado em", total, "telas")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raiz", type=Path)
@@ -89,10 +115,17 @@ def main():
     base = raiz.parent / "backup" if args.raiz else Path(os.environ["LOCALAPPDATA"]) / "UlanziDeck-backup"
     backup = base / f"{carimbo}-sixf-atalhos"
     shutil.copytree(raiz / "ProfilesV2", backup / "ProfilesV2")
+    for nome in (PLUGIN, *AJUSTES):
+        if (raiz / "Plugins" / nome).is_dir():
+            shutil.copytree(raiz / "Plugins" / nome, backup / "Plugins" / nome)
     print("Backup:", backup)
 
     shutil.copytree(fonte, raiz / "Plugins" / PLUGIN, dirs_exist_ok=True)
     print("Plugin:", raiz / "Plugins" / PLUGIN)
+    for nome in AJUSTES:
+        if (raiz / "Plugins" / nome).is_dir():
+            shutil.copytree(fonte.parent / "ajustes" / nome, raiz / "Plugins" / nome, dirs_exist_ok=True)
+            print("Ajustado:", nome)
     nova = paginas / PAGINA_SIXF
     origem1, modelo_dir = paginas / PAGINA_1, paginas / PASTA_MODELO
     atalhos = fonte / "assets" / "atalhos.gif"
@@ -106,8 +139,17 @@ def main():
             "ViewParam": [{**imagem(fonte / s["Image"], nova), "Name": s["Name"], "Text": ""} for s in a["States"]],
         }
 
+    def giratorios():
+        giros = {p: do_plugin(n) for p, n in GIRATORIOS.items()}
+        giros[WINDOWS] = clonar(acoes(pagina1, "Encoder")[WINDOWS], origem1, nova)
+        return dict(sorted(giros.items()))
+
     if instalada:
         pagina = ler(nova / "manifest.json")
+        giros = acoes(pagina, "Encoder")
+        if giros.get(WINDOWS, {}).get("Action") == f"{UUID}.volume":  # ate a versao 1.2.0
+            giros.clear()
+            giros.update(giratorios())
         for controle in pagina["Controllers"]:
             for acao in controle["Actions"].values():
                 if acao["Action"].startswith(UUID + "."):
@@ -116,6 +158,7 @@ def main():
         gravar(nova / "manifest.json", pagina)
         atual["ViewParam"] = [imagem(atalhos, origem1)]
         gravar(origem1 / "manifest.json", pagina1)
+        rotular_windows(raiz / "ProfilesV2", fonte / "assets" / "windows.png")
         print("Teclas do SixF atualizadas em", nova)
         return
 
@@ -124,10 +167,8 @@ def main():
     teclado = {p: clonar(mk[p], modelo_dir, nova) for p in ("0_0", "0_3", "1_3")}
     teclado["3_2"] = clonar(acoes(pagina1, "Keypad")["3_2"], origem1, nova)
     teclado.update({p: do_plugin(n) for p, n in TECLAS.items()})
-    giros = {p: do_plugin(n) for p, n in GIRATORIOS.items()}
-    giros["4_3"] = clonar(acoes(pagina1, "Encoder")["4_3"], origem1, nova)
     gravar(nova / "manifest.json", {
-        "Controllers": [{"Actions": giros, "Type": "Encoder"}, {"Actions": dict(sorted(teclado.items())), "Type": "Keypad"}],
+        "Controllers": [{"Actions": giratorios(), "Type": "Encoder"}, {"Actions": dict(sorted(teclado.items())), "Type": "Keypad"}],
         "Icon": "", "Name": "",
     })
 
@@ -139,6 +180,7 @@ def main():
     })
     acoes(pagina1, "Keypad")[TECLA] = pasta
     gravar(origem1 / "manifest.json", pagina1)
+    rotular_windows(raiz / "ProfilesV2", fonte / "assets" / "windows.png")
     print("Tela de atalhos criada em", nova)
 
 

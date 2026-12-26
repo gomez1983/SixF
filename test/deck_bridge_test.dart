@@ -78,6 +78,8 @@ class _FakeCast extends GoogleTvDriver {
   @override
   void playPause() => sent.add('playPause');
   @override
+  void setMute(bool mute) => sent.add('mudo $mute');
+  @override
   void openApp(String appId) => sent.add('app $appId');
   @override
   Future<List<TvAppInfo>> getInstalledApps() async => [];
@@ -193,7 +195,7 @@ void main() {
     expect(lg.sent, isEmpty);
   });
 
-  test('teclas seguem o aparelho ativo e o volume continua na TV', () async {
+  test('teclas seguem o aparelho ativo e o volume segue o alvo do app', () async {
     await boot();
     await remote.connectDevice('lg');
     await run('toggle_device');
@@ -212,10 +214,25 @@ void main() {
     expect(await run('tv_digital'), 'indisponivel');
     expect(lg.sent, isEmpty);
 
+    // O volume do Chromecast costuma ser fixo: sem escolha, vale o da TV.
     expect(await run('volume_up'), 'ok');
-    expect(lg.sent.first, 'ssap://audio/volumeUp');
+    expect(await run('mute'), 'ok');
+    expect(lg.sent, contains('ssap://audio/volumeUp'));
+    expect(lg.sent.where((s) => s.contains('setMute')), hasLength(1));
+    lg.sent.clear();
+
+    await remote.setVolumeTarget('cast');
+    cast.sent.clear();
+    expect(await run('volume_down'), 'ok');
+    expect(cast.sent, [RemoteKey.volumeDown]);
+    expect(lg.sent, isEmpty);
 
     await run('toggle_device');
+    lg.sent.clear();
+    cast.sent.clear();
+    expect(await run('volume_up'), 'ok');
+    expect(lg.sent.first, 'ssap://audio/volumeUp');
+    expect(cast.sent, isEmpty);
     lg.sent.clear();
     expect(await run('play_pause'), 'indisponivel');
     expect(await run('hdmi1'), 'ok');
@@ -280,6 +297,20 @@ void main() {
 
     await run('toggle_device');
     while (states.current['chromecast'] != true) {
+      await states.moveNext().timeout(const Duration(seconds: 3));
+    }
+    // O volume continua sendo o da TV, e o deck sabe disso.
+    expect(states.current, containsPair('volumeChromecast', false));
+    expect(states.current, containsPair('volume', 23));
+    await remote.setVolumeTarget('cast');
+    while (states.current['volumeChromecast'] != true) {
+      await states.moveNext().timeout(const Duration(seconds: 3));
+    }
+    // Nunca mostra o número da TV como se fosse do Chromecast.
+    expect(states.current, containsPair('volume', null));
+    expect(states.current, containsPair('muted', false));
+    cast.onVolumeStatusChanged?.call(40, false);
+    while (states.current['volume'] != 40) {
       await states.moveNext().timeout(const Duration(seconds: 3));
     }
     await states.cancel();

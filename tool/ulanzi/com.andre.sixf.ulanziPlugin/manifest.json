@@ -5,7 +5,7 @@
   "Category": "SixF",
   "CategoryIcon": "assets/icon.png",
   "Icon": "assets/icon.png",
-  "Version": "1.2.0",
+  "Version": "1.3.1",
   "UUID": "com.ulanzi.ulanzideck.sixflocal",
   "CodePath": "app/index.js",
   "Type": "JavaScript",
@@ -181,18 +181,26 @@
       ]
     },
     {
-      "Name": "Volume da TV",
-      "Tooltip": "Girar: volume da TV. Pressionar: mudo",
+      "Name": "Volume do aparelho",
+      "Tooltip": "Girar: volume da TV, ou do aparelho escolhido no SixF em Controlar volume de. Pressionar: mudo",
       "UUID": "com.ulanzi.ulanzideck.sixflocal.volume",
-      "Icon": "assets/volume.png",
+      "Icon": "assets/volume_tv.png",
       "States": [
         {
-          "Name": "Volume",
-          "Image": "assets/volume.png"
+          "Name": "Volume da TV",
+          "Image": "assets/volume_tv.png"
         },
         {
-          "Name": "Mudo",
-          "Image": "assets/mudo.png"
+          "Name": "TV no mudo",
+          "Image": "assets/mudo_tv.png"
+        },
+        {
+          "Name": "Volume do Chromecast",
+          "Image": "assets/volume_cast.png"
+        },
+        {
+          "Name": "Chromecast no mudo",
+          "Image": "assets/mudo_cast.png"
         }
       ],
       "Controllers": [
@@ -200,7 +208,7 @@
       ]
     },
     {
-      "Name": "Canal / Avançar",
+      "Name": "Canal / Vídeo",
       "Tooltip": "Na TV: canais e entradas. No Chromecast: retroceder, avançar e pausar",
       "UUID": "com.ulanzi.ulanzideck.sixflocal.channel",
       "Icon": "assets/canal.png",
@@ -210,7 +218,7 @@
           "Image": "assets/canal.png"
         },
         {
-          "Name": "Avançar",
+          "Name": "Vídeo",
           "Image": "assets/avancar.png"
         }
       ],

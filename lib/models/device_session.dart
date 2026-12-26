@@ -7,6 +7,9 @@ class DeviceSession {
   final TvDriver driver;
   bool isPoweredOn;
   int volumeLevel;
+
+  /// `false` enquanto [volumeLevel] é só o valor inicial, sem confirmação do aparelho.
+  bool volumeKnown = false;
   int currentChannel;
   bool isMuted;
   List<TvAppInfo> installedApps;

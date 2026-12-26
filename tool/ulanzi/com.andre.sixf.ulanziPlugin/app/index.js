@@ -53,10 +53,13 @@ const pick = list => list[Math.min(mode(), list.length - 1)];
 function view(inst) {
   if (inst.name === 'volume') {
     const muted = !!(state && state.muted);
-    const value = !state || state.volume === null ? '--' : (muted ? 'Mudo' : state.volume);
-    return { state: muted ? 1 : 0, text: 'Volume TV\n' + value };
+    // Mostra de quem e o volume, que pode nao ser o aparelho ativo: com o Chromecast,
+    // o som costuma ser ajustado na TV. Icone, nome e numero saem do mesmo estado.
+    const cast = !!(state && state.volumeChromecast);
+    const value = !state || state.volume === null ? '--' : (muted ? 'Mudo' : state.volume + (cast ? '%' : ''));
+    return { state: (cast ? 2 : 0) + (muted ? 1 : 0), text: (cast ? 'Chromecast\n' : 'TV LG\n') + value };
   }
-  if (inst.name === 'channel') return { state: mode(), text: mode() ? 'Avançar\n« / »' : 'Canal\n+ / −' };
+  if (inst.name === 'channel') return { state: mode(), text: mode() ? 'Vídeo\n« / »' : 'Canal\n+ / −' };
   return { state: KEYS[inst.name].length > 1 ? mode() : 0, text: '' };
 }
 

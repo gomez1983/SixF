@@ -180,14 +180,16 @@ class DeckBridgeService {
   }
 
   String _encodeState() {
-    final volumeId = _remote.volumeTargetId;
-    final hasVolume = volumeId != null && _remote.isDeviceConnected(volumeId);
+    final session = _remote.volumeSession;
+    final hasVolume =
+        session != null && session.isConnected && session.volumeKnown;
     return jsonEncode({
       'chromecast': _remote.currentBrand == TvBrand.googleTv,
       'connected': _remote.isConnected,
       'connecting': _remote.isConnecting,
-      'volume': hasVolume ? _remote.volumeLevel : null,
-      'muted': hasVolume && _remote.isMuted,
+      'volumeChromecast': session?.device.brand == TvBrand.googleTv,
+      'volume': hasVolume ? session.volumeLevel : null,
+      'muted': hasVolume && session.isMuted,
     });
   }
 
